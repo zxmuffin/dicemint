@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Dicemint
+GenericName=Diceware Passphrase Generator
+Comment=Offline passphrase generator
+Exec=dicemint
+Icon=dicemint
+Terminal=false
+Categories=Utility;Security;
+Keywords=diceware;passphrase;password;random;
+StartupWMClass=dicemint
+StartupNotify=true

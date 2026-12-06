@@ -1,0 +1,44 @@
+# Maintainer: Alex <muffinprod@proton.me>
+#
+# AUR packaging for dicemint. The AUR keeps its own git repository
+# (ssh://aur@aur.archlinux.org/dicemint.git); this file is the upstream copy.
+# Before pushing to AUR:
+#   1. replace sha256sums=('SKIP') with the hash of the uploaded sdist,
+#   2. run `makepkg --printsrcinfo > .SRCINFO` on an Arch machine,
+#   3. bump pkgver together with __version__ in dicemint_core.py.
+
+pkgname=dicemint
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Offline Diceware passphrase generator with a Tkinter GUI"
+arch=('any')
+url="https://github.com/zxmuffin/dicemint"
+license=('MIT' 'custom:CC-BY-3.0')
+depends=('python' 'tk')
+makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+source=("$pkgname-$pkgver.tar.gz::https://files.pythonhosted.org/packages/source/${pkgname:0:1}/$pkgname/$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  python -m installer --destdir="$pkgdir/" dist/*.whl
+
+  install -Dm644 packaging/io.github.zxmuffin.dicemint.desktop \
+    "$pkgdir/usr/share/applications/io.github.zxmuffin.dicemint.desktop"
+  install -Dm644 packaging/io.github.zxmuffin.dicemint.metainfo.xml \
+    "$pkgdir/usr/share/metainfo/io.github.zxmuffin.dicemint.metainfo.xml"
+  install -Dm644 icon256.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/dicemint.png"
+  install -Dm644 icon128.png \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/dicemint.png"
+  install -Dm644 icon64.png \
+    "$pkgdir/usr/share/icons/hicolor/64x64/apps/dicemint.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 THIRD_PARTY_NOTICES.md \
+    "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.md"
+}

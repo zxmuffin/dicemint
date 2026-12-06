@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.zxmuffin.dicemint</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Dicemint</name>
+  <summary>Offline Diceware passphrase generator</summary>
+  <developer id="io.github.zxmuffin">
+    <name>Alex</name>
+  </developer>
+
+  <description>
+    <p>
+      Dicemint builds memorable passphrases from ordinary words using the
+      Diceware method. Everything runs locally: the app never touches the
+      network and never sends generated passwords anywhere.
+    </p>
+    <ul>
+      <li>Three EFF wordlists: a 7776-word Long list and two 1296-word Short lists.</li>
+      <li>6 to 12 words per phrase, any separator, optional password-policy transformations.</li>
+      <li>Strength shown in bits, with a 40 to 160 bit scale.</li>
+      <li>A length limit for sites that cap password length.</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.zxmuffin.dicemint.desktop</launchable>
+  <provides>
+    <binary>dicemint</binary>
+  </provides>
+  <url type="homepage">https://github.com/zxmuffin/dicemint</url>
+  <url type="bugtracker">https://github.com/zxmuffin/dicemint/issues</url>
+  <url type="vcs-browser">https://github.com/zxmuffin/dicemint</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Passphrase builder with the strength bar</caption>
+      <image>https://raw.githubusercontent.com/zxmuffin/dicemint/master/screenshot.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-05"/>
+  </releases>
+</component>

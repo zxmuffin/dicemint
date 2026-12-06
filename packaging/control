@@ -1,0 +1,11 @@
+Package: dicemint
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: all
+Depends: python3 (>= 3.10), python3-tk, desktop-file-utils, hicolor-icon-theme
+Maintainer: Alex <muffinprod@proton.me>
+Homepage: https://github.com/zxmuffin/dicemint
+Description: offline Diceware passphrase generator
+ Builds memorable passphrases from EFF wordlists using a cryptographic
+ random source. Works fully offline; the wordlists are embedded.
