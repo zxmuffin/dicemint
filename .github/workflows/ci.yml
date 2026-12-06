@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  import:
+    name: install and import
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the package
+        run: python -m pip install --upgrade pip && python -m pip install -e .
+      - name: Import the GUI module
+        run: python -c "import dicemint_gui, dicemint_core; print(dicemint_core.__version__)"
+
+  package:
+    name: build sdist + wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build tooling
+        run: python -m pip install --upgrade pip build twine
+      - name: Build
+        run: python -m build
+      - name: Check metadata
+        run: python -m twine check dist/*
+      - name: Check the wheel installs
+        run: python -m pip install dist/*.whl && cd /tmp && python -c "import importlib.metadata as m, dicemint_core; print(m.version('dicemint'), dicemint_core.__version__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
