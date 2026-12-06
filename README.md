@@ -80,18 +80,6 @@ Python 3.10 or newer is required. Tk ships with the official Windows
 installers from python.org but is a separate package on Linux; if it is
 missing, the app stops with an explicit message instead of a traceback.
 
-## Verify your download
-
-```bash
-sha256sum -c SHA256SUMS
-```
-
-On Windows:
-
-```powershell
-Get-FileHash .\Dicemint.exe -Algorithm SHA256
-```
-
 ## First run
 
 You get a single window with three areas:
