@@ -44,75 +44,6 @@ telemetry and never writes a generated passphrase to disk.
 | Debian / Ubuntu (.deb) | `dicemint_<version>_all.deb` from the [latest release](https://github.com/zxmuffin/dicemint/releases/latest) |
 | Any OS, from PyPI | `pip install dicemint` |
 
-Release assets:
-
-| File | Platform | Notes |
-|---|---|---|
-| `Dicemint.exe` | Windows 10/11, x64 | Single-file build, no Python required |
-| `dicemint_<version>_all.deb` | Debian / Ubuntu | Needs `python3` and `python3-tk` from the distro |
-| `dicemint-<version>-py3-none-any.whl` | Any OS with Python 3.10+ | Installs a `dicemint` command |
-| `dicemint-<version>.tar.gz` | Any OS | Source distribution |
-| `SHA256SUMS` | — | Checksums for every file above |
-
-### Windows
-
-1. Download `Dicemint.exe`.
-2. Run it. If SmartScreen appears, choose **More info → Run anyway** (the
-   binary is not code-signed).
-
-### Debian / Ubuntu
-
-```bash
-sudo apt install python3-tk
-sudo dpkg -i dicemint_<version>_all.deb
-dicemint
-```
-
-### Fedora
-
-```bash
-sudo dnf install python3-tkinter
-pipx install dicemint
-```
-
-### PyPI / pipx
-
-```bash
-pipx install dicemint
-```
-
-or, inside a virtual environment:
-
-```bash
-pip install dicemint
-```
-
-### From source
-
-```bash
-git clone https://github.com/zxmuffin/dicemint.git
-cd dicemint
-python -m pip install .
-dicemint
-```
-
-Python 3.10 or newer is required. On Linux, Tk is a separate package
-(`sudo apt install python3-tk` or `sudo dnf install python3-tkinter`); the
-official Windows installers from python.org bundle Tk. If Tk is missing, the
-app stops with an explicit message instead of a traceback.
-
-## Verify your download
-
-```bash
-sha256sum -c SHA256SUMS
-```
-
-On Windows:
-
-```powershell
-Get-FileHash .\Dicemint.exe -Algorithm SHA256
-```
-
 ## First run
 
 You get a single window with three areas:
@@ -195,7 +126,7 @@ for the full threat model.
 - **`Ctrl+C` does not copy the phrase.** Focus is probably inside a text
   field — use the **Copy** button.
 - **`ModuleNotFoundError: No module named 'tkinter'`.** Tk is not installed
-  for this Python; see Install above.
+  for this Python.
 
 ## Known limitations
 
@@ -222,12 +153,6 @@ python -m pip install -r requirements.txt
 | Regenerate the embedded wordlists | `python build_embed.py` | `dicemint_words.py` (generated, never edit by hand) |
 | Build the Windows executable | `python build_exe.py` | `Dicemint.exe` in the repository root |
 | Build the Debian package | `bash packaging/build-deb.sh` (needs `dpkg-deb`) | `dicemint_<version>_all.deb` |
-
-The version lives in a single place — `__version__` in `dicemint_core.py`;
-`pyproject.toml` reads it dynamically and the `.deb` control file is
-rewritten from it during packaging. Pushing a `v*` tag runs the release
-pipeline, which builds every artifact, attaches checksums and publishes to
-PyPI.
 
 ## License
 
