@@ -1,0 +1,655 @@
+import os
+import sys
+try:
+    import tkinter as tk
+    from tkinter import ttk, messagebox, font as tkfont
+except ImportError as exc:  # pragma: no cover - platform dependent
+    raise ImportError(
+        "Dicemint needs Tkinter, which is missing from this Python build.\n"
+        "Debian/Ubuntu: sudo apt install python3-tk\n"
+        "Fedora: sudo dnf install python3-tkinter\n"
+        "Windows/macOS: use the python.org installer, it bundles Tk."
+    ) from exc
+
+import dicemint_core
+from dicemint_core import (
+    DEFAULT_SPECIALS,
+    WordlistError,
+    generate_compliant_phrase,
+    parse_wordlist,
+    validate_wordmap,
+)
+
+# ====== Field settings ======
+LABEL_GAP = 8        # px of air between the label column and its controls
+NARROW_WIDTH = 4     # ~25 % of the former width: words, separator, limit
+# The column is measured from the widest caption, not from a character
+# count: DejaVu is wider than Segoe UI, and 19 chars starved the list.
+COUNTER_INSET = 14   # border and padding the title text cannot use
+WINDOW_WIDTH = 320   # window width is fixed
+WINDOW_HEIGHT = 470  # provisional size; refined from the layout
+
+# ====== Wordlist loading ======
+DICTIONARY_FILES = {
+    dicemint_core.WORDLIST_LONG: "dictionary/eff_large_wordlist.txt",
+    dicemint_core.WORDLIST_SHORT_1: "dictionary/eff_short_wordlist_1.txt",
+    dicemint_core.WORDLIST_SHORT_2: "dictionary/eff_short_wordlist_2_0.txt",
+}
+
+# Ordered from largest dictionary to smallest: the default (Long) comes first.
+DICTIONARY_LABELS = [
+    ("EFF Long Wordlist", dicemint_core.WORDLIST_LONG),
+    ("EFF Short Wordlist #1", dicemint_core.WORDLIST_SHORT_1),
+    ("EFF Short Wordlist #2", dicemint_core.WORDLIST_SHORT_2),
+]
+DICT_LABEL_TO_KEY = dict(DICTIONARY_LABELS)
+DICT_KEY_TO_LABEL = {key: label for label, key in DICTIONARY_LABELS}
+DEFAULT_DICTIONARY = dicemint_core.WORDLIST_LONG
+
+# Tier colours; thresholds come from the core so the bar cannot drift from the tier.
+# Saturated shades: the fill must read as a signal, not as dirt.
+TIER_COLOURS = {
+    dicemint_core.TIER_ELITE: "#9c27b0",
+    dicemint_core.TIER_EXCELLENT: "#1e88e5",
+    dicemint_core.TIER_GOOD: "#43a047",
+    dicemint_core.TIER_QUESTIONABLE: "#f9a825",
+    dicemint_core.TIER_UNACCEPTABLE: "#e53935",
+}
+
+# Strength scale: 40-160 bits, pale zones plus a saturated fill.
+BAR_MIN_BITS = 40.0
+BAR_MAX_BITS = 160.0
+BAR_HEIGHT = 6
+BAR_PAD_Y = 2
+BAR_PAD_BOTTOM = 6
+BAR_GAP_PX = 1
+BAR_PALE_WEIGHT = 0.22
+BAR_POLICY_WEIGHT = 0.60
+BAR_MIN_FILL_PX = 4
+BAR_ZONE_MIN_PX = 2
+# Vertical offset of the bar inside the canvas: room for the protruding truth marker.
+BAR_TOP = 3
+BAR_MARKER_R = 5
+BAR_MARKER_H = 5
+BAR_MARKER_RING = "#ffffff"
+# Zones in ascending order: (upper bound, tier key).
+_BAR_BOUNDS = tuple(threshold for threshold, _tier
+                    in reversed(dicemint_core.TIER_THRESHOLDS))
+_BAR_TIERS = (dicemint_core.TIER_UNACCEPTABLE,) + tuple(
+    tier for _threshold, tier in reversed(dicemint_core.TIER_THRESHOLDS)
+) + (dicemint_core.TIER_ELITE,)
+BAR_ZONES = tuple(zip(_BAR_BOUNDS + (BAR_MAX_BITS,), _BAR_TIERS))
+
+
+def load_wordlist_text(name):
+    """Embedded bundle first, dictionary file second; never degrade silently."""
+    try:
+        import dicemint_words
+        texts = dicemint_words.get_wordlist_texts()
+        if name in texts:
+            return texts[name]
+    except Exception:
+        pass
+    try:
+        with open(DICTIONARY_FILES[name], "r", encoding="utf-8") as f:
+            return f.read()
+    except OSError as exc:
+        raise WordlistError(
+            "Wordlist not found: %s / dicemint_words.py"
+            % DICTIONARY_FILES[name]
+        ) from exc
+
+
+WORDMAPS = {}
+WORDLIST_ERROR = None
+try:
+    for _name in DICTIONARY_FILES:
+        WORDMAPS[_name] = validate_wordmap(
+            parse_wordlist(load_wordlist_text(_name)),
+            dicemint_core.WORDLIST_DICE[_name],
+        )
+except WordlistError as exc:
+    WORDLIST_ERROR = str(exc)
+
+# ====== Key and phrase generation ======
+# Pure logic (keys, phrases, entropy) lives in dicemint_core.
+
+def safe_int(val, default=0):
+    try:
+        return int(val)
+    except Exception:
+        return default
+
+# Policy transforms are applied by dicemint_core.generate_compliant_phrase().
+
+# ====== UI ======
+# className sets WM_CLASS: the launcher and the taskbar find the window by it.
+root = tk.Tk(className="dicemint")
+root.withdraw()  # the window is shown once, after the final geometry
+root.title("Dicemint")
+root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
+root.resizable(False, False) # resizing is not allowed
+
+# Bar background before the first generation: frame colour, height preserved.
+BAND_IDLE_BG = ttk.Style().lookup("TLabelframe", "background") or "#f0f0f0"
+
+
+# The icon is optional: look next to the script or in the unpacked _MEIPASS
+ICON_BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+ICON_PATH = os.path.join(ICON_BASE, "icon.ico")
+ICON_PNG_PATH = os.path.join(ICON_BASE, "icon256.png")
+# Tk reads .ico on Windows only: PNG first, then the .ico fallback.
+try:
+    if os.path.isfile(ICON_PNG_PATH):
+        _ICON_PHOTO = tk.PhotoImage(file=ICON_PNG_PATH)  # GC drops it without a reference
+        root.iconphoto(True, _ICON_PHOTO)
+    else:
+        root.iconbitmap(ICON_PATH)
+except tk.TclError:
+    pass
+
+if WORDLIST_ERROR:
+    messagebox.showerror("Dictionary error", WORDLIST_ERROR)
+    root.destroy()
+    sys.exit(1)
+
+main = ttk.Frame(root, padding=10)
+main.pack(fill="both", expand=True)
+
+# ====== Block 1: Phrase builder ======
+block1 = ttk.LabelFrame(main, text="Phrase builder", padding=8)
+block1.pack(fill="x", pady=(0, 8))
+block1.columnconfigure(1, weight=1)  # every control shares one width
+
+dict_label = ttk.Label(block1, text="Dictionary", anchor="w")
+dict_label.grid(row=0, column=0, sticky="w")
+dict_var = tk.StringVar(value=DICT_KEY_TO_LABEL[DEFAULT_DICTIONARY])
+dict_spin = ttk.Combobox(
+    block1, textvariable=dict_var, state="readonly",
+    values=tuple(label for label, _key in DICTIONARY_LABELS))
+dict_spin.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+
+length_label = ttk.Label(block1, text="Length", anchor="w")
+length_label.grid(row=1, column=0, sticky="w", pady=(6, 0))
+num_var = tk.StringVar(value=str(dicemint_core.DEFAULT_WORD_COUNT))
+words_row = ttk.Frame(block1)
+words_row.grid(row=1, column=1, sticky="w", padx=(6, 0), pady=(6, 0))
+words_spin_box = ttk.Frame(words_row)  # width is set at start-up
+words_spin_box.pack(side="left")
+words_spin_box.pack_propagate(False)
+num_spin = ttk.Spinbox(
+    words_spin_box, textvariable=num_var, width=NARROW_WIDTH,
+    from_=dicemint_core.MIN_WORD_COUNT, to=dicemint_core.MAX_WORD_COUNT,
+    increment=1)
+num_spin.pack(fill="both", expand=True)
+# The strength estimate is printed in the result block title.
+
+sep_label = ttk.Label(block1, text="Separator", anchor="w")
+sep_label.grid(row=2, column=0, sticky="w", pady=(6, 0))
+sep_var = tk.StringVar(value=" ")
+sep_box = ttk.Frame(block1)  # width matches the spinbox at start-up
+sep_box.grid(row=2, column=1, sticky="w", padx=(6, 0), pady=(6, 0))
+sep_entry = ttk.Entry(sep_box, textvariable=sep_var)
+sep_entry.pack(fill="both", expand=True)
+
+# ====== Block 2: Password requirements ======
+block2 = ttk.LabelFrame(main, text="Password requirements", padding=8)
+block2.pack(fill="x", pady=(0, 8))
+
+# Checkboxes
+upper_var = tk.BooleanVar(value=False)
+digits_var = tk.BooleanVar(value=False)
+special_var = tk.BooleanVar(value=False)
+
+upper_cb = ttk.Checkbutton(block2, text="Uppercase letter", variable=upper_var)
+upper_cb.grid(row=0, column=0, columnspan=2, sticky="w")
+digits_cb = ttk.Checkbutton(block2, text="Digit (l33t)", variable=digits_var)
+digits_cb.grid(row=1, column=0, columnspan=2, sticky="w")
+
+block2.columnconfigure(1, weight=1)  # the field stretches to the right edge
+
+# Special symbol
+special_cb = ttk.Checkbutton(block2, text="Special symbol",
+                             variable=special_var)
+special_cb.grid(row=2, column=0, sticky="w")
+specials_symbols_var = tk.StringVar(value=DEFAULT_SPECIALS)
+specials_entry = ttk.Entry(block2, textvariable=specials_symbols_var)
+specials_entry.grid(row=2, column=1, sticky="ew", padx=(6, 0))
+
+# Password length cap
+length_var = tk.BooleanVar(value=False)
+length_cb = ttk.Checkbutton(block2, text="Length limit",
+                            variable=length_var)
+length_cb.grid(row=3, column=0, sticky="w", pady=(6, 0))
+length_var_str = tk.StringVar(value=str(dicemint_core.DEFAULT_PASSWORD_LENGTH))
+length_box = ttk.Frame(block2)  # width is set at start-up
+length_box.grid(row=3, column=1, sticky="w", padx=(6, 0), pady=(6, 0))
+length_box.pack_propagate(False)
+length_spin = ttk.Spinbox(
+    length_box, textvariable=length_var_str, width=NARROW_WIDTH,
+    from_=dicemint_core.MIN_PASSWORD_LENGTH,
+    to=dicemint_core.MAX_PASSWORD_LENGTH, increment=1,
+    state="disabled")
+length_spin.pack(fill="both", expand=True)
+
+# Enable/disable logic for the special-symbol field
+def on_special_check(*_):
+    specials_entry.configure(state="normal" if special_var.get() else "disabled")
+
+on_special_check()
+special_var.trace_add("write", lambda *a: on_special_check())
+
+# ====== Length-limit mode ======
+SUPPRESS = {"on": False}
+
+
+def set_var(var, value):
+    """Set a control value without triggering the recalc traces."""
+    if var.get() == str(value):
+        return
+    SUPPRESS["on"] = True
+    var.set(str(value))
+    SUPPRESS["on"] = False
+
+
+def specials_cost():
+    """Characters the special-symbol requirement adds to the phrase."""
+    return 1 if special_var.get() and specials_symbols_var.get() else 0
+
+
+def current_limit():
+    """Length limit from the spinbox, clamped to the hard cap."""
+    value = safe_int(length_var_str.get(),
+                     dicemint_core.DEFAULT_PASSWORD_LENGTH)
+    return min(max(value, dicemint_core.MIN_PASSWORD_LENGTH),
+               dicemint_core.MAX_PASSWORD_LENGTH)
+
+
+def render_counter(text):
+    """Put the counter line into the result frame title."""
+    if block3.cget("text") != text:
+        block3.configure(text=text)
+
+
+def counter_font():
+    """The font the frame title is drawn with, for width measurement."""
+    try:
+        return tkfont.Font(font=block3.cget("font"))
+    except tk.TclError:
+        return tkfont.nametofont("TkDefaultFont")
+
+
+def fit_counter_title(chars, bits, bonus):
+    """Pick the longest counter form that fits the frame title."""
+    LAST_TITLE["args"] = (chars, bits, bonus)
+    available = block3.winfo_width() - COUNTER_INSET
+    if available <= 1:
+        # Before the first layout pass the width is unknown: full form,
+        # then <Configure> re-fits it.
+        render_counter(dicemint_core.format_counter(chars, bits, bonus))
+        return
+    metric = counter_font()
+    for level in range(dicemint_core.COUNTER_LEVELS):
+        title = dicemint_core.format_counter(chars, bits, bonus, level)
+        if metric.measure(title) <= available:
+            break
+    render_counter(title)
+
+
+LAST_TITLE = {"args": (0, 0.0, 0.0)}
+LAST_BITS = {"value": (0.0, 0.0)}
+
+
+def mix_colour(colour, weight):
+    """Blend `colour` into the frame background: 0 = bg, 1 = colour."""
+    fg = tier_bar.winfo_rgb(colour)
+    bg = tier_bar.winfo_rgb(BAND_IDLE_BG)
+    return "#%02x%02x%02x" % tuple(
+        int((f * weight + b * (1 - weight)) // 256)
+        for f, b in zip(fg, bg))
+
+
+def draw_tier_bar(bits, bonus=0.0):
+    """Paint pale zones, word fill, policy tail, seam and zone gaps."""
+    LAST_BITS["value"] = (bits, bonus)
+    width = tier_bar.winfo_width()
+    if width <= 1:
+        return
+    span = BAR_MAX_BITS - BAR_MIN_BITS
+
+    def x_at(value):
+        value = min(max(value, BAR_MIN_BITS), BAR_MAX_BITS)
+        return int(round((value - BAR_MIN_BITS) / span * width))
+
+    def paint(start_x, end_x, weight):
+        lower = BAR_MIN_BITS
+        for upper, tier in BAR_ZONES:
+            left = max(start_x, x_at(lower))
+            right = min(x_at(upper), end_x)
+            if right > left:
+                tier_bar.create_rectangle(
+                    left, BAR_TOP, right, BAR_TOP + BAR_HEIGHT,
+                    fill=mix_colour(TIER_COLOURS[tier], weight),
+                    outline="")
+            if end_x <= x_at(upper):
+                break
+            lower = upper
+
+    if bits > 0:
+        word_tip = max(x_at(bits), BAR_MIN_FILL_PX)
+        tip = max(x_at(min(bits + bonus, BAR_MAX_BITS)), word_tip)
+        # A value exactly on a boundary gets 2 px of the next zone.
+        if tip in [x_at(boundary) for boundary in _BAR_BOUNDS]:
+            tip += BAR_ZONE_MIN_PX
+    else:
+        word_tip = tip = 0
+
+    tier_bar.delete("all")
+    lower = BAR_MIN_BITS
+    for upper, tier in BAR_ZONES:
+        tier_bar.create_rectangle(
+            x_at(lower), BAR_TOP, x_at(upper), BAR_TOP + BAR_HEIGHT,
+            fill=mix_colour(TIER_COLOURS[tier], BAR_PALE_WEIGHT),
+            outline="")
+        lower = upper
+    if word_tip:
+        paint(0, word_tip, 1.0)
+    if bonus > 0 and tip > word_tip:
+        paint(word_tip, tip, BAR_POLICY_WEIGHT)
+    for boundary in _BAR_BOUNDS:
+        left = x_at(boundary)
+        if left >= tip:
+            tier_bar.create_rectangle(
+                left, BAR_TOP, left + BAR_GAP_PX,
+                BAR_TOP + BAR_HEIGHT, fill=BAND_IDLE_BG,
+                outline="")
+    if word_tip and width >= 2 * BAR_MARKER_R:
+        # Truth marker: position and tier come from the phrase bits alone.
+        # The policy bonus runs right as a pale tail and never moves the marker.
+        centre = min(max(word_tip, BAR_MARKER_R),
+                     width - BAR_MARKER_R)
+        mid = BAR_TOP + BAR_HEIGHT // 2
+        for half_w, half_h, colour in (
+            (BAR_MARKER_R, BAR_MARKER_H, BAR_MARKER_RING),
+            (BAR_MARKER_R - 2, BAR_MARKER_H - 1,
+             TIER_COLOURS[dicemint_core.strength_tier(bits)]),
+        ):
+            tier_bar.create_polygon(
+                centre - half_w, mid,
+                centre, mid - half_h,
+                centre + half_w, mid,
+                centre, mid + half_h,
+                fill=colour, outline="")
+
+
+def render_header(chars=0, bits=0.0, bonus=0.0):
+    """Write the counter into the frame title and repaint the bar."""
+    fit_counter_title(chars, bits, bonus)
+    draw_tier_bar(bits, bonus)
+
+
+def render_limited():
+    """Optimise the word count for the chosen dictionary, then generate."""
+    sep = sep_var.get()
+    limit = current_limit()
+    dictionary = current_dictionary()
+    selected = {dictionary: WORDMAPS[dictionary]}
+    config = dicemint_core.best_configuration(
+        selected, limit, sep, specials_cost())
+    if config is None:
+        render_header(0)
+        shortest = dicemint_core.min_feasible_length(
+            selected, sep, specials_cost())
+        suffix = " including the special symbol" if specials_cost() else ""
+        show_notice("Limit of %d characters is unreachable%s: minimum %d."
+                    % (limit, suffix, shortest or limit))
+        return
+    set_var(num_var, config["num_words"])
+    try:
+        phrase = dicemint_core.build_limited_phrase(
+            WORDMAPS[dictionary], config, sep,
+            use_upper=upper_var.get(),
+            use_digits=digits_var.get(),
+            use_specials=special_var.get(),
+            specials_symbols=specials_symbols_var.get())
+    except WordlistError as exc:
+        messagebox.showerror("Generation error", str(exc))
+        return
+    show_result(phrase, config["bits"])
+
+
+def render_current(*_):
+    """Rebuild the phrase (or the notice) for the current mode."""
+    if SUPPRESS["on"]:
+        return
+    if length_var.get():
+        render_limited()
+    else:
+        render_manual()
+
+
+def on_length_toggle(*_):
+    """Lock only the word count; the dictionary stays the user's."""
+    if SUPPRESS["on"]:
+        return
+    if length_var.get():
+        length_spin.configure(state="normal")
+        num_spin.configure(state="disabled")
+        render_current()
+        return
+    length_spin.configure(state="disabled")
+    num_spin.configure(state="normal")
+    clear_result()
+
+
+def on_dictionary_change(*_):
+    """Clear the result, or re-optimise when the limit is on."""
+    if SUPPRESS["on"]:
+        return
+    if length_var.get():
+        render_current()
+        return
+    clear_result()
+
+
+# ====== Dice button ======
+def generate_action():
+    """Dice roll: rebuild the phrase with the current parameters."""
+    render_current()
+
+def render_manual():
+    """Generate a phrase from the parameters the user selected."""
+    num = min(max(safe_int(num_var.get(),
+                           dicemint_core.DEFAULT_WORD_COUNT),
+                  dicemint_core.MIN_WORD_COUNT),
+              dicemint_core.MAX_WORD_COUNT)
+    set_var(num_var, num)
+    dictionary = current_dictionary()
+    try:
+        phrase = generate_compliant_phrase(
+            num, sep_var.get(), WORDMAPS[dictionary],
+            use_upper=upper_var.get(),
+            use_digits=digits_var.get(),
+            use_specials=special_var.get(),
+            specials_symbols=specials_symbols_var.get(),
+            dice_count=dicemint_core.WORDLIST_DICE[dictionary],
+        )
+    except WordlistError as exc:
+        messagebox.showerror("Generation error", str(exc))
+        return
+    show_result(phrase, dicemint_core.entropy_bits(
+        num, len(WORDMAPS[dictionary])))
+
+gen_btn = ttk.Button(main, text="Roll the dice", command=generate_action)
+gen_btn.pack(fill="x", pady=(0,8))
+
+# ====== Block 3: Result ======
+# The frame title carries the counter: `N chars · ≈M bits · ≈K bits from policy`.
+block3 = ttk.LabelFrame(main, text="", padding=4)
+block3.pack(fill="x", pady=(0, 8))
+# Re-fit the counter whenever the frame width changes.
+block3.bind("<Configure>",
+            lambda _event: fit_counter_title(*LAST_TITLE["args"]))
+
+# Strength bar: pale zones, saturated fill and boundary gaps.
+tier_bar = tk.Canvas(block3, height=BAR_HEIGHT + 2 * BAR_TOP, bd=0,
+                     highlightthickness=0, bg=BAND_IDLE_BG)
+tier_bar.pack(fill="x", pady=(BAR_PAD_Y, BAR_PAD_BOTTOM))
+tier_bar.bind("<Configure>",
+              lambda _event: draw_tier_bar(*LAST_BITS["value"]))
+
+result_text = tk.Text(block3, height=5, width=1, wrap="word")
+result_text.pack(fill="x", expand=True)
+RESULT_STATE = {"kind": "empty"}
+
+
+def current_dictionary():
+    return DICT_LABEL_TO_KEY.get(dict_var.get(), dicemint_core.WORDLIST_LONG)
+
+
+def show_result(text, bits):
+    """Show a phrase and its exact strength."""
+    result_text.configure(state="normal")
+    result_text.delete("1.0", "end")
+    result_text.insert("1.0", text)
+    result_text.configure(state="disabled")
+    RESULT_STATE["kind"] = "result"
+    bonus = dicemint_core.policy_entropy_bonus(
+        text,
+        use_upper=upper_var.get(),
+        use_digits=digits_var.get(),
+        use_specials=special_var.get(),
+        specials_symbols=specials_symbols_var.get(),
+        separator=sep_var.get())
+    render_header(len(text), bits, bonus)
+    copy_btn.state(["!disabled"])
+
+
+def show_notice(text):
+    """Explain why no phrase fits; copying stays locked."""
+    result_text.configure(state="normal")
+    result_text.delete("1.0", "end")
+    result_text.insert("1.0", text)
+    result_text.configure(state="disabled")
+    RESULT_STATE["kind"] = "notice"
+    render_header(0)
+    copy_btn.state(["disabled"])
+
+
+def clear_result():
+    """Empty the field: nothing generated yet, copying stays locked."""
+    result_text.configure(state="normal")
+    result_text.delete("1.0", "end")
+    result_text.configure(state="disabled")
+    RESULT_STATE["kind"] = "empty"
+    render_header(0)
+    copy_btn.state(["disabled"])
+
+# ====== Copy button ======
+def copy_action():
+    if RESULT_STATE["kind"] != "result":
+        return
+    txt = result_text.get("1.0", "end-1c")
+    if not txt:
+        return
+    root.clipboard_clear()
+    root.clipboard_append(txt)
+    root.update()
+    flash_copied()
+
+copy_btn = ttk.Button(main, text="Copy", command=copy_action)
+copy_btn.pack(fill="x", pady=(0,0))
+
+COPY_RESTORE = {"id": None}
+
+
+def restore_copy_label():
+    """Return the button to its default caption and state."""
+    COPY_RESTORE["id"] = None
+    copy_btn.configure(text="Copy")
+    copy_btn.state(["!disabled"] if RESULT_STATE["kind"] == "result"
+                   else ["disabled"])
+
+
+def flash_copied():
+    """Show 'Copied' on the button for one second."""
+    if COPY_RESTORE["id"] is not None:
+        root.after_cancel(COPY_RESTORE["id"])
+    copy_btn.configure(text="Copied")
+    COPY_RESTORE["id"] = root.after(1000, restore_copy_label)
+
+
+def on_return(_event):
+    """Enter acts like the dice button."""
+    generate_action()
+    return "break"
+
+
+def on_ctrl_c(_event):
+    """Ctrl+C copies the phrase unless a text field has focus."""
+    if isinstance(root.focus_get(), (ttk.Entry, ttk.Spinbox, tk.Text)):
+        return None
+    copy_action()
+    return "break"
+
+
+def align_control_columns():
+    """Give both blocks one control column so the left edges line up."""
+    block1.update_idletasks()
+    block2.update_idletasks()
+    # Widest caption wins; the checkbutton indicator is included, so
+    # the control edges line up across both blocks.
+    left = max(widget.winfo_reqwidth()
+               for widget in (dict_label, length_label, sep_label,
+                              special_cb, length_cb)) + LABEL_GAP
+    block1.columnconfigure(0, minsize=left)
+    block2.columnconfigure(0, minsize=left)
+
+
+def match_control_widths():
+    """One pixel width for the three narrow controls, 25 % above natural."""
+    num_spin.update_idletasks()
+    sep_entry.update_idletasks()
+    target = int(round(num_spin.winfo_reqwidth() * 1.25))
+    for box, widget in ((words_spin_box, num_spin),
+                        (length_box, length_spin),
+                        (sep_box, sep_entry)):
+        box.pack_propagate(False)
+        box.configure(width=target, height=widget.winfo_reqheight())
+
+
+def _on_close():
+    root.destroy()
+
+# Initial result state: empty field, the word count is the user's.
+clear_result()
+dict_var.trace_add("write", lambda *a: on_dictionary_change())
+length_var.trace_add("write", lambda *a: on_length_toggle())
+for _var in (num_var, sep_var, upper_var, digits_var, special_var,
+             specials_symbols_var, length_var_str):
+    _var.trace_add("write", lambda *a: render_current())
+
+root.bind("<Return>", on_return)
+root.bind("<Control-c>", on_ctrl_c)
+root.protocol("WM_DELETE_WINDOW", _on_close)
+
+# Alignment: one control column and an equal separator width.
+align_control_columns()
+match_control_widths()
+
+# Centring: the width is fixed, the height comes from the layout.
+root.update_idletasks()
+WINDOW_HEIGHT = root.winfo_reqheight()
+pos_x = (root.winfo_screenwidth() - WINDOW_WIDTH) // 2
+pos_y = (root.winfo_screenheight() - WINDOW_HEIGHT) // 2
+root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}+{pos_x}+{pos_y}")
+
+def main():
+    """Show the window and run the Tk event loop (console-script target)."""
+    # The first show: size and position are final, so there is no redraw.
+    root.deiconify()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
