@@ -14,15 +14,11 @@ telemetry and never writes a generated passphrase to disk.
 
 ## Highlights
 
-- **Three EFF wordlists, embedded in the package** — EFF Long Wordlist
-  (7776 words, 5 dice per word, the strongest choice), EFF Short Wordlist #1
-  (1296 short words, easy to type on a phone) and EFF Short Wordlist #2
-  (1296 words with unique prefixes, easy to dictate).
+- **Three EFF wordlists, embedded in the package** — 7776 strong words, or
+  1296 short ones when typing or dictating matters more.
 - **6 to 12 words per phrase** (8 by default) with a configurable separator,
   which may also be empty.
-- **Length limit mode** for sites that cap password length — fits as many
-  whole words as possible into 40–100 characters and never truncates a
-  phrase.
+- **Length limit mode** for sites that cap password length.
 - **Password requirements mode** for sites that demand a capital letter, a
   digit or a special symbol. Formal compliance only: real strength still
   comes from the word count.
@@ -44,6 +40,58 @@ telemetry and never writes a generated passphrase to disk.
 | Debian / Ubuntu (.deb) | `dicemint_<version>_all.deb` from the [latest release](https://github.com/zxmuffin/dicemint/releases/latest) |
 | Any OS, from PyPI | `pip install dicemint` |
 
+The release page also carries the wheel, the sdist and `SHA256SUMS`, so every
+install path above starts from the same verified build.
+
+### Windows
+
+1. Download `Dicemint.exe`.
+2. Run it. If SmartScreen appears, choose **More info → Run anyway** (the
+   binary is not code-signed).
+
+### Debian / Ubuntu
+
+```bash
+sudo apt install python3-tk
+sudo dpkg -i dicemint_<version>_all.deb
+dicemint
+```
+
+### Fedora
+
+```bash
+sudo dnf install python3-tkinter
+pipx install dicemint
+```
+
+### PyPI / pipx
+
+```bash
+pipx install dicemint
+```
+
+or, inside a virtual environment:
+
+```bash
+pip install dicemint
+```
+
+Python 3.10 or newer is required. Tk ships with the official Windows
+installers from python.org but is a separate package on Linux; if it is
+missing, the app stops with an explicit message instead of a traceback.
+
+## Verify your download
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+On Windows:
+
+```powershell
+Get-FileHash .\Dicemint.exe -Algorithm SHA256
+```
+
 ## First run
 
 You get a single window with three areas:
@@ -57,8 +105,8 @@ You get a single window with three areas:
 ## Usage
 
 1. Pick a wordlist. More words in the list means more strength per word:
-   - **EFF Long Wordlist** — 7776 words, the strongest choice, recommended
-     for critical accounts.
+   - **EFF Long Wordlist** — 7776 words, 5 dice per word, the strongest
+     choice, recommended for critical accounts.
    - **EFF Short Wordlist #1** — 1296 short words, easy to type on a phone.
    - **EFF Short Wordlist #2** — 1296 words with unique prefixes, easy to
      dictate.
@@ -125,28 +173,29 @@ for the full threat model.
   press "More info" → "Run anyway".
 - **`Ctrl+C` does not copy the phrase.** Focus is probably inside a text
   field — use the **Copy** button.
-- **`ModuleNotFoundError: No module named 'tkinter'`.** Tk is not installed
-  for this Python.
+- **`ModuleNotFoundError: No module named 'tkinter'`.** Tk is missing for
+  this Python: `sudo apt install python3-tk` (Debian/Ubuntu) or
+  `sudo dnf install python3-tkinter` (Fedora).
 
 ## Known limitations
 
-- The Windows executable is unsigned, so SmartScreen will warn on first
-  launch.
 - The `.deb` depends on the distribution's `python3` and `python3-tk`; it
   does not bundle a Python runtime.
-- The **Password requirements** checkboxes exist to satisfy sites with
-  formal rules. They are not a meaningful strength boost — add another word
-  instead.
 - Clipboard managers or other software on the machine may capture copied
   passphrases; that is outside the app's control.
+- The Windows build is not code-signed, so the first launch always goes
+  through a SmartScreen warning (see Troubleshooting).
 
 ## Building from source
 
-Development dependencies (PyInstaller, pytest):
-
 ```bash
-python -m pip install -r requirements.txt
+git clone https://github.com/zxmuffin/dicemint.git
+cd dicemint
+python -m pip install .   # installs the `dicemint` command
 ```
+
+Development dependencies (PyInstaller, pytest):
+`python -m pip install -r requirements.txt`
 
 | Task | Command | Output |
 |---|---|---|
@@ -162,3 +211,8 @@ bundled wordlists are published by the Electronic Frontier Foundation under
 CC BY 3.0 — see
 [`THIRD_PARTY_NOTICES.md`](https://github.com/zxmuffin/dicemint/blob/master/THIRD_PARTY_NOTICES.md).
 No endorsement by the EFF is implied.
+
+## Disclaimer
+
+The code was written by an AI assistant. The design decisions, the GUI
+layout and the product scope were defined and reviewed by a human.
