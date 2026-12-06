@@ -1,0 +1,23 @@
+include LICENSE
+include THIRD_PARTY_NOTICES.md
+include README.md
+include requirements.txt
+include icon.ico
+include icon64.png
+include icon128.png
+include icon256.png
+
+recursive-include dictionary *.txt
+include dictionary/README.md
+recursive-include packaging *
+
+# setuptools adds every VCS-tracked file on top of this list; prune wins.
+prune docs
+prune tests
+exclude pytest.ini
+exclude README.ru.md
+
+global-exclude *.py[cod]
+global-exclude __pycache__
+prune build
+prune dist

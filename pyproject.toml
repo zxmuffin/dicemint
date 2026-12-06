@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dicemint"
+dynamic = ["version"]
+description = "Offline Diceware passphrase generator with a Tkinter GUI"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Alex", email = "muffinprod@proton.me" },
+]
+maintainers = [
+    { name = "Alex", email = "muffinprod@proton.me" },
+]
+keywords = ["diceware", "passphrase", "password", "security", "offline", "tkinter"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: X11 Applications",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: English",
+    "Natural Language :: Russian",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security :: Cryptography",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/zxmuffin/dicemint"
+Repository = "https://github.com/zxmuffin/dicemint"
+Issues = "https://github.com/zxmuffin/dicemint/issues"
+
+[project.gui-scripts]
+dicemint = "dicemint_gui:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "build>=1.2",
+    "twine>=5.0",
+    "pyinstaller>=6.0",
+]
+
+[tool.setuptools]
+py-modules = ["dicemint_gui", "dicemint_core", "dicemint_words"]
+
+[tool.setuptools.dynamic]
+version = {attr = "dicemint_core.__version__"}

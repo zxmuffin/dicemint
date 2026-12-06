@@ -1,0 +1,4 @@
+# Runtime: Python 3 standard library only (tkinter, secrets, gzip, base64).
+# Build / test tooling:
+pyinstaller>=6.0
+pytest>=8.0

@@ -1,0 +1,16 @@
+# POSIX-скрипты и control-файлы Debian обязаны быть в LF независимо
+# от core.autocrlf: иначе bash получает \r в шебанге и скрипт падает.
+packaging/*.sh text eol=lf
+packaging/control text eol=lf
+packaging/*.desktop text eol=lf
+packaging/postinst text eol=lf
+packaging/postrm text eol=lf
+packaging/aur/PKGBUILD text eol=lf
+.scripts/*.sh text eol=lf
+# Wordlists are data: identical bytes on every checkout and on every platform.
+dictionary/*.txt text eol=lf
+
+# Бинарные артефакты: git не должен нормализовать EOL внутри них.
+*.exe binary
+*.ico binary
+*.png binary
