@@ -33,8 +33,14 @@ NARROW_WIDTH = 4     # ~25 % of the former width: words, separator, limit
 # The column is measured from the widest caption, not from a character
 # count: DejaVu is wider than Segoe UI, and 19 chars starved the list.
 COUNTER_INSET = 14   # border and padding the title text cannot use
-WINDOW_WIDTH = 320   # window width is fixed
+WINDOW_WIDTH = 320   # window width is fixed (the left column only)
 WINDOW_HEIGHT = 470  # provisional size; refined from the layout
+BATCH_INDEX_WIDTH = 44      # px: the `#` column
+BATCH_PASSWORD_CHARS = 64   # characters the pane promises to show
+BATCH_COLUMN_PAD = 12       # px of slack past the longest line
+# State shared by the mode switch, the pane and the pending regeneration.
+BATCH_STATE = {"on": False, "rows": [], "masked": False}
+BATCH_TIMER = {"id": None}
 
 # ====== Wordlist loading ======
 DICTIONARY_FILES = {
@@ -160,8 +166,47 @@ if WORDLIST_ERROR:
     root.destroy()
     sys.exit(1)
 
-main = ttk.Frame(root, padding=10)
-main.pack(fill="both", expand=True)
+body = ttk.Frame(root)
+body.pack(fill="both", expand=True)
+body.rowconfigure(0, weight=1)
+# The left column keeps its 320 px: it may absorb slack, never go below the anchor.
+body.columnconfigure(0, minsize=WINDOW_WIDTH, weight=1)
+
+main = ttk.Frame(body, padding=10)
+main.grid(row=0, column=0, sticky="nsew")
+
+# The batch pane: a read-only table on the right, hidden until the mode is on.
+# The promised width is measured in the font that renders the table, so
+# 64 characters stay 64 on every platform.
+BATCH_PASSWORD_PX = (BATCH_PASSWORD_CHARS
+                     * tkfont.Font(font="TkFixedFont").measure("0"))
+batch_pane = ttk.Frame(body, padding=(0, 10, 10, 10))
+batch_pane.grid(row=0, column=1, sticky="ns")
+batch_pane.rowconfigure(0, weight=1)
+batch_pane.columnconfigure(0, weight=1)
+batch_scroll = ttk.Scrollbar(batch_pane, orient="vertical")
+batch_scroll.grid(row=0, column=1, sticky="ns")
+# The strip under the table is reserved; the bar itself appears only
+# when the longest line does not fit.
+batch_xscroll = ttk.Scrollbar(batch_pane, orient="horizontal")
+batch_xscroll.grid(row=1, column=0, sticky="ew")
+batch_xscroll.grid_remove()
+ttk.Style().configure("Batch.Treeview", font="TkFixedFont")
+batch_table = ttk.Treeview(
+    batch_pane, columns=("index", "password"), show="headings",
+    height=1, selectmode="extended", style="Batch.Treeview",
+    yscrollcommand=batch_scroll.set,
+    xscrollcommand=batch_xscroll.set)
+batch_table.heading("index", text="#")
+batch_table.heading("password", text="Password")
+batch_table.column("index", width=BATCH_INDEX_WIDTH, anchor="center",
+                   stretch=False)
+batch_table.column("password", width=BATCH_PASSWORD_PX, anchor="w",
+                   stretch=False)
+batch_table.grid(row=0, column=0, sticky="nsew")
+batch_scroll.configure(command=batch_table.yview)
+batch_xscroll.configure(command=batch_table.xview)
+batch_pane.grid_remove()
 
 # ====== Block 1: Phrase builder ======
 block1 = ttk.LabelFrame(main, text="Phrase builder", padding=8)
@@ -426,8 +471,11 @@ def render_limited():
 
 
 def render_current(*_):
-    """Rebuild the phrase (or the notice) for the current mode."""
+    """Rebuild the phrase, the notice or the batch for the current mode."""
     if SUPPRESS["on"]:
+        return
+    if batch_lines_var.get():
+        schedule_batch()
         return
     if length_var.get():
         render_limited()
@@ -446,22 +494,72 @@ def on_length_toggle(*_):
         return
     length_spin.configure(state="disabled")
     num_spin.configure(state="normal")
+    if batch_lines_var.get():
+        schedule_batch()
+        return
     clear_result()
 
 
 def on_dictionary_change(*_):
-    """Clear the result, or re-optimise when the limit is on."""
+    """A dictionary switch is a parameter change: rebuild the phrase."""
     if SUPPRESS["on"]:
         return
-    if length_var.get():
-        render_current()
-        return
-    clear_result()
+    render_current()
 
+
+# ====== Block 2b: Batch generation ======
+BATCH_LINES_DEFAULT = 10
+BATCH_LINES_MIN = 1
+BATCH_LINES_MAX = 999
+
+block_batch = ttk.LabelFrame(main, text="Batch generation", padding=8)
+block_batch.pack(fill="x", pady=(0, 8))
+block_batch.columnconfigure(1, weight=1)
+
+batch_lines_var = tk.BooleanVar(value=False)
+batch_cb = ttk.Checkbutton(block_batch, text="Lines",
+                           variable=batch_lines_var)
+batch_cb.grid(row=0, column=0, sticky="w")
+
+batch_count_var = tk.StringVar(value=str(BATCH_LINES_DEFAULT))
+batch_box = ttk.Frame(block_batch)  # width is set at start-up
+batch_box.grid(row=0, column=1, sticky="w", padx=(6, 0))
+batch_box.pack_propagate(False)
+batch_spin = ttk.Spinbox(
+    batch_box, textvariable=batch_count_var, width=NARROW_WIDTH,
+    from_=BATCH_LINES_MIN, to=BATCH_LINES_MAX, increment=1,
+    state="disabled")
+batch_spin.pack(fill="both", expand=True)
+
+
+def on_batch_lines_toggle(*_):
+    """Enable the count field and switch the whole mode on or off."""
+    wanted = batch_lines_var.get()
+    batch_spin.configure(state="normal" if wanted else "disabled")
+    if wanted == BATCH_STATE["on"]:
+        return
+    if wanted:
+        enter_batch_mode()
+    else:
+        exit_batch_mode()
+
+
+def on_batch_count_change(*_):
+    """A new line count regenerates the list while the mode is on."""
+    if BATCH_STATE["on"]:
+        schedule_batch()
+
+
+on_batch_lines_toggle()
+batch_lines_var.trace_add("write", lambda *a: on_batch_lines_toggle())
+batch_count_var.trace_add("write", lambda *a: on_batch_count_change())
 
 # ====== Dice button ======
 def generate_action():
-    """Dice roll: rebuild the phrase with the current parameters."""
+    """Dice roll: rebuild the phrase, or the whole list in batch mode."""
+    if batch_lines_var.get():
+        generate_batch()
+        return
     render_current()
 
 def render_manual():
@@ -508,6 +606,57 @@ tier_bar.bind("<Configure>",
 result_text = tk.Text(block3, height=5, width=1, wrap="word")
 result_text.pack(fill="x", expand=True)
 RESULT_STATE = {"kind": "empty"}
+# The phrase is kept apart from what the field shows: the field may
+# carry the mask while the secret stays copyable.
+RESULT_PHRASE = {"text": ""}
+RESULT_MASKED = {"on": False}
+MASK_CHAR = "*"
+
+
+def _render_result_text(text):
+    """Replace the field contents without touching the widget state."""
+    result_text.configure(state="normal")
+    result_text.delete("1.0", "end")
+    result_text.insert("1.0", text)
+    result_text.configure(state="disabled")
+
+
+def mask_result():
+    """Hide the phrase behind one asterisk per character."""
+    if not RESULT_PHRASE["text"] or RESULT_MASKED["on"]:
+        return
+    RESULT_MASKED["on"] = True
+    _render_result_text(MASK_CHAR * len(RESULT_PHRASE["text"]))
+
+
+def reveal_result(_event=None):
+    """Bring the phrase back into view after a click on the field."""
+    if not RESULT_MASKED["on"]:
+        return
+    RESULT_MASKED["on"] = False
+    _render_result_text(RESULT_PHRASE["text"])
+
+
+result_text.bind("<Button-1>", reveal_result)
+
+
+def mask_batch():
+    """Hide every password cell behind asterisks, row by row."""
+    if not BATCH_STATE["rows"] or BATCH_STATE["masked"]:
+        return
+    BATCH_STATE["masked"] = True
+    _render_batch_pane(BATCH_STATE["rows"])
+
+
+def reveal_batch(_event=None):
+    """Bring the passwords back into view after a click on the table."""
+    if not BATCH_STATE["masked"]:
+        return
+    BATCH_STATE["masked"] = False
+    _render_batch_pane(BATCH_STATE["rows"])
+
+
+batch_table.bind("<Button-1>", reveal_batch)
 
 
 def current_dictionary():
@@ -516,10 +665,9 @@ def current_dictionary():
 
 def show_result(text, bits):
     """Show a phrase and its exact strength."""
-    result_text.configure(state="normal")
-    result_text.delete("1.0", "end")
-    result_text.insert("1.0", text)
-    result_text.configure(state="disabled")
+    RESULT_PHRASE["text"] = text
+    RESULT_MASKED["on"] = False
+    _render_result_text(text)
     RESULT_STATE["kind"] = "result"
     bonus = dicemint_core.policy_entropy_bonus(
         text,
@@ -534,10 +682,9 @@ def show_result(text, bits):
 
 def show_notice(text):
     """Explain why no phrase fits; copying stays locked."""
-    result_text.configure(state="normal")
-    result_text.delete("1.0", "end")
-    result_text.insert("1.0", text)
-    result_text.configure(state="disabled")
+    RESULT_PHRASE["text"] = ""
+    RESULT_MASKED["on"] = False
+    _render_result_text(text)
     RESULT_STATE["kind"] = "notice"
     render_header(0)
     copy_btn.state(["disabled"])
@@ -545,26 +692,228 @@ def show_notice(text):
 
 def clear_result():
     """Empty the field: nothing generated yet, copying stays locked."""
-    result_text.configure(state="normal")
-    result_text.delete("1.0", "end")
-    result_text.configure(state="disabled")
+    RESULT_PHRASE["text"] = ""
+    RESULT_MASKED["on"] = False
+    _render_result_text("")
     RESULT_STATE["kind"] = "empty"
     render_header(0)
     copy_btn.state(["disabled"])
 
+# ====== Batch mode ======
+BATCH_DELAY_MS = 200                    # waits for the last change
+BATCH_NOTE = "The counter shows the weakest line of the batch."
+# Filled once the layout is measured: (width, height, x, y) per mode.
+GEOMETRY = {"normal": None, "batch": None}
+
+
+def _apply_geometry(values):
+    """Set the window size and position from a (width, height, x, y) tuple."""
+    root.geometry("%dx%d+%d+%d" % values)
+
+
+def _password_column_width(rows):
+    """The promised width, or the longest line in the mono font."""
+    longest = max((len(phrase) for phrase in rows), default=0)
+    char_width = tkfont.Font(font="TkFixedFont").measure("0")
+    return max(BATCH_PASSWORD_PX,
+               longest * char_width + BATCH_COLUMN_PAD)
+
+
+def _render_batch_pane(rows):
+    """Fill the table with number and password, masked or plain."""
+    batch_table.delete(*batch_table.get_children())
+    for position, phrase in enumerate(rows):
+        shown = (MASK_CHAR * len(phrase) if BATCH_STATE["masked"]
+                 else phrase)
+        batch_table.insert("", "end", values=(position + 1, shown))
+    width = _password_column_width(rows)
+    batch_table.column("password", width=width, anchor="w",
+                       stretch=False)
+    if width > BATCH_PASSWORD_PX:
+        batch_xscroll.grid()
+    else:
+        batch_xscroll.grid_remove()
+    batch_table.yview_moveto(0.0)
+    batch_table.xview_moveto(0.0)
+
+
+def _batch_bonus(phrase):
+    """Policy entropy the issued line carries, as in the single view."""
+    return dicemint_core.policy_entropy_bonus(
+        phrase,
+        use_upper=upper_var.get(),
+        use_digits=digits_var.get(),
+        use_specials=special_var.get(),
+        specials_symbols=specials_symbols_var.get(),
+        separator=sep_var.get())
+
+
+def batch_line_count():
+    """Line count from the spinbox, clamped to the allowed range."""
+    value = safe_int(batch_count_var.get(), BATCH_LINES_DEFAULT)
+    return min(max(value, BATCH_LINES_MIN), BATCH_LINES_MAX)
+
+
+def _batch_entries(count):
+    """Generate `count` phrases with the current parameters."""
+    dictionary = current_dictionary()
+    sep = sep_var.get()
+    entries = []
+    if length_var.get():
+        config = dicemint_core.best_configuration(
+            {dictionary: WORDMAPS[dictionary]}, current_limit(), sep,
+            specials_cost())
+        if config is None:
+            return None
+        set_var(num_var, config["num_words"])
+        for _index in range(count):
+            entries.append((
+                dicemint_core.build_limited_phrase(
+                    WORDMAPS[dictionary], config, sep,
+                    use_upper=upper_var.get(),
+                    use_digits=digits_var.get(),
+                    use_specials=special_var.get(),
+                    specials_symbols=specials_symbols_var.get()),
+                config["bits"]))
+        return entries
+    num = min(max(safe_int(num_var.get(), dicemint_core.DEFAULT_WORD_COUNT),
+                  dicemint_core.MIN_WORD_COUNT),
+              dicemint_core.MAX_WORD_COUNT)
+    set_var(num_var, num)
+    bits = dicemint_core.entropy_bits(num, len(WORDMAPS[dictionary]))
+    for _index in range(count):
+        entries.append((
+            generate_compliant_phrase(
+                num, sep, WORDMAPS[dictionary],
+                use_upper=upper_var.get(),
+                use_digits=digits_var.get(),
+                use_specials=special_var.get(),
+                specials_symbols=specials_symbols_var.get(),
+                dice_count=dicemint_core.WORDLIST_DICE[dictionary]),
+            bits))
+    return entries
+
+
+def generate_batch():
+    """Build the whole list from the current parameters; never copies."""
+    if BATCH_TIMER["id"] is not None:
+        root.after_cancel(BATCH_TIMER["id"])
+        BATCH_TIMER["id"] = None
+    try:
+        entries = _batch_entries(batch_line_count())
+    except WordlistError as exc:
+        messagebox.showerror("Generation error", str(exc))
+        return
+    if entries is None:
+        BATCH_STATE["rows"] = []
+        _render_batch_pane([])
+        dictionary = current_dictionary()
+        shortest = dicemint_core.min_feasible_length(
+            {dictionary: WORDMAPS[dictionary]}, sep_var.get(),
+            specials_cost())
+        show_notice("Limit of %d characters is unreachable: minimum %d."
+                    % (current_limit(), shortest or current_limit()))
+        return
+    BATCH_STATE["rows"] = [phrase for phrase, _bits in entries]
+    BATCH_STATE["masked"] = False
+    _render_batch_pane(BATCH_STATE["rows"])
+    # The counter describes the weakest line: the batch floor.
+    weakest_phrase, weakest_bits = min(
+        entries, key=lambda item: item[1] + _batch_bonus(item[0]))
+    RESULT_PHRASE["text"] = ""
+    RESULT_MASKED["on"] = False
+    _render_result_text(BATCH_NOTE)
+    RESULT_STATE["kind"] = "batch"
+    render_header(len(weakest_phrase), weakest_bits,
+                  _batch_bonus(weakest_phrase))
+    copy_btn.state(["!disabled"])
+
+
+def schedule_batch():
+    """Regenerate the list after the last parameter change."""
+    if BATCH_TIMER["id"] is not None:
+        root.after_cancel(BATCH_TIMER["id"])
+    BATCH_TIMER["id"] = root.after(BATCH_DELAY_MS, generate_batch)
+
+
+def enter_batch_mode():
+    """Widen the window, show the pane and fill it."""
+    BATCH_STATE["on"] = True
+    batch_pane.grid()
+    _apply_geometry(GEOMETRY["batch"])
+    generate_batch()
+
+
+def exit_batch_mode():
+    """Collapse the window and return to a single phrase."""
+    BATCH_STATE["on"] = False
+    BATCH_STATE["rows"] = []
+    BATCH_STATE["masked"] = False
+    _render_batch_pane([])
+    batch_pane.grid_remove()
+    _apply_geometry(GEOMETRY["normal"])
+    clear_result()
+    render_current()
+
+def copy_selection():
+    """Copy the selected rows, or the whole list when none are picked."""
+    picked = []
+    for item in batch_table.selection():
+        values = batch_table.item(item, "values")
+        if values:
+            picked.append(int(values[0]))
+    if not picked:
+        copy_action()
+        return
+    picked.sort()
+    root.clipboard_clear()
+    root.clipboard_append(
+        "\n".join(BATCH_STATE["rows"][position - 1]
+                  for position in picked))
+    root.update()
+    flash_copied()
+
+
+def copy_row_at_event(event):
+    """Copy the password of the row under the pointer."""
+    item = batch_table.identify_row(event.y)
+    if not item:
+        return None
+    values = batch_table.item(item, "values")
+    if not values:
+        return None
+    root.clipboard_clear()
+    root.clipboard_append(BATCH_STATE["rows"][int(values[0]) - 1])
+    root.update()
+    flash_copied()
+    return "break"
+
+
+batch_table.bind("<Double-1>", copy_row_at_event)
+
 # ====== Copy button ======
 def copy_action():
-    if RESULT_STATE["kind"] != "result":
-        return
-    txt = result_text.get("1.0", "end-1c")
-    if not txt:
+    """Copy the phrase or the whole list and confirm on the button."""
+    if RESULT_STATE["kind"] == "batch":
+        if not BATCH_STATE["rows"]:
+            return
+        txt = "\n".join(BATCH_STATE["rows"])
+    elif RESULT_STATE["kind"] == "result":
+        txt = RESULT_PHRASE["text"]
+        if not txt:
+            return
+    else:
         return
     root.clipboard_clear()
     root.clipboard_append(txt)
     root.update()
     flash_copied()
+    if RESULT_STATE["kind"] == "batch":
+        mask_batch()
+    else:
+        mask_result()
 
-copy_btn = ttk.Button(main, text="Copy", command=copy_action)
+copy_btn = ttk.Button(main, text="Copy & hide", command=copy_action)
 copy_btn.pack(fill="x", pady=(0,0))
 
 COPY_RESTORE = {"id": None}
@@ -573,8 +922,9 @@ COPY_RESTORE = {"id": None}
 def restore_copy_label():
     """Return the button to its default caption and state."""
     COPY_RESTORE["id"] = None
-    copy_btn.configure(text="Copy")
-    copy_btn.state(["!disabled"] if RESULT_STATE["kind"] == "result"
+    copy_btn.configure(text="Copy & hide")
+    copy_btn.state(["!disabled"]
+                   if RESULT_STATE["kind"] in ("result", "batch")
                    else ["disabled"])
 
 
@@ -593,39 +943,69 @@ def on_return(_event):
 
 
 def on_ctrl_c(_event):
-    """Ctrl+C copies the phrase unless a text field has focus."""
-    if isinstance(root.focus_get(), (ttk.Entry, ttk.Spinbox, tk.Text)):
+    """Ctrl+C copies the list; input fields keep their own copy."""
+    focus = root.focus_get()
+    if focus is batch_table:
+        copy_selection()
+        return "break"
+    if isinstance(focus, (ttk.Entry, ttk.Spinbox)):
+        return None
+    if focus is result_text and RESULT_STATE["kind"] != "batch":
         return None
     copy_action()
     return "break"
 
 
+# The copy keystroke is matched by key symbol, so it must cover layouts
+# that do not produce the Latin `c` (Cyrillic_es is the `c` position).
+COPY_KEY_SYMBOLS = ("c", "cyrillic_es")
+
+
+def is_copy_event(event):
+    """True for Ctrl+C in a Latin or a Cyrillic keyboard layout."""
+    if str(event.keysym).lower() in COPY_KEY_SYMBOLS:
+        return True
+    return getattr(event, "char", "") == "\x03"
+
+
+def on_ctrl_key(event):
+    """Route any layout's copy keystroke; let every other Ctrl key through."""
+    if is_copy_event(event):
+        return on_ctrl_c(event)
+    return None
+
+
 def align_control_columns():
-    """Give both blocks one control column so the left edges line up."""
+    """Give every control block one column so the left edges line up."""
     block1.update_idletasks()
     block2.update_idletasks()
+    block_batch.update_idletasks()
     # Widest caption wins; the checkbutton indicator is included, so
-    # the control edges line up across both blocks.
+    # the control edges line up across all blocks.
     left = max(widget.winfo_reqwidth()
                for widget in (dict_label, length_label, sep_label,
-                              special_cb, length_cb)) + LABEL_GAP
+                              special_cb, length_cb, batch_cb)) + LABEL_GAP
     block1.columnconfigure(0, minsize=left)
     block2.columnconfigure(0, minsize=left)
+    block_batch.columnconfigure(0, minsize=left)
 
 
 def match_control_widths():
-    """One pixel width for the three narrow controls, 25 % above natural."""
+    """One pixel width for the narrow controls, 25 % above natural."""
     num_spin.update_idletasks()
     sep_entry.update_idletasks()
     target = int(round(num_spin.winfo_reqwidth() * 1.25))
     for box, widget in ((words_spin_box, num_spin),
                         (length_box, length_spin),
-                        (sep_box, sep_entry)):
+                        (sep_box, sep_entry),
+                        (batch_box, batch_spin)):
         box.pack_propagate(False)
         box.configure(width=target, height=widget.winfo_reqheight())
 
 
 def _on_close():
+    if BATCH_TIMER["id"] is not None:
+        root.after_cancel(BATCH_TIMER["id"])
     root.destroy()
 
 # Initial result state: empty field, the word count is the user's.
@@ -637,7 +1017,7 @@ for _var in (num_var, sep_var, upper_var, digits_var, special_var,
     _var.trace_add("write", lambda *a: render_current())
 
 root.bind("<Return>", on_return)
-root.bind("<Control-c>", on_ctrl_c)
+root.bind("<Control-KeyPress>", on_ctrl_key)
 root.protocol("WM_DELETE_WINDOW", _on_close)
 
 # Alignment: one control column and an equal separator width.
@@ -646,10 +1026,25 @@ match_control_widths()
 
 # Centring: the width is fixed, the height comes from the layout.
 root.update_idletasks()
+# The pane asks for its own width: columns, borders, padding and scrollbar.
+batch_pane.grid()
+root.update_idletasks()
+PANE_WIDTH = batch_pane.winfo_reqwidth()
+batch_pane.grid_remove()
+# Freeze it: the table must scroll inside, never widen the pane.
+batch_pane.grid_propagate(False)
+batch_pane.configure(width=PANE_WIDTH)
+# Keep the horizontal scrollbar strip reserved: no vertical jump.
+batch_pane.rowconfigure(1, minsize=batch_xscroll.winfo_reqheight())
+root.update_idletasks()
 WINDOW_HEIGHT = root.winfo_reqheight()
 pos_x = (root.winfo_screenwidth() - WINDOW_WIDTH) // 2
 pos_y = (root.winfo_screenheight() - WINDOW_HEIGHT) // 2
-root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}+{pos_x}+{pos_y}")
+BATCH_WIDTH = WINDOW_WIDTH + PANE_WIDTH
+BATCH_X = max(0, min(pos_x, root.winfo_screenwidth() - BATCH_WIDTH))
+GEOMETRY["normal"] = (WINDOW_WIDTH, WINDOW_HEIGHT, pos_x, pos_y)
+GEOMETRY["batch"] = (BATCH_WIDTH, WINDOW_HEIGHT, BATCH_X, pos_y)
+root.geometry("%dx%d+%d+%d" % GEOMETRY["normal"])
 
 def main():
     """Show the window and run the Tk event loop (console-script target)."""

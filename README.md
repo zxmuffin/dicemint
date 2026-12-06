@@ -82,11 +82,13 @@ missing, the app stops with an explicit message instead of a traceback.
 
 ## First run
 
-You get a single window with three areas:
+You get a single window with four areas:
 
 - **Phrase builder** — wordlist, word count and separator.
 - **Password requirements** — optional checkboxes for sites that demand a
   capital letter, a digit or a special symbol.
+- **Batch generation** — off by default; tick **Lines** to get a list of
+  passwords instead of a single phrase.
 - The result field — the finished phrase, its strength counter and a bar
   from 40 to 160 bits.
 
@@ -102,14 +104,29 @@ You get a single window with three areas:
    strength noticeably.
 3. Change the separator if you like (a space by default; it may be empty).
 4. Press **Roll the dice** or `Enter` for a new passphrase. The phrase also
-   rebuilds itself whenever a parameter changes, except the wordlist:
-   switching the wordlist clears the result.
-5. Press **Copy** — the phrase goes to the clipboard and the button shows
-   "Copied" for about a second. `Ctrl+C` works outside text fields.
+   rebuilds itself whenever a parameter changes, including the wordlist.
+5. Press **Copy & hide** — the phrase goes to the clipboard, the button shows
+   "Copied" for about a second, and the phrase is covered with asterisks.
+   Click the field to see it again. `Ctrl+C` works outside text fields, in any
+   keyboard layout.
+
+### Batch generation
+
+Tick **Lines** in the **Batch generation** frame when you need several
+passwords at once.
+
+- The list is rebuilt whenever you change a parameter, or when you press
+  **Roll the dice** / `Enter`. Nothing is copied while it is generated.
+- **Copy & hide** copies the whole list and replaces every password with
+  asterisks; click the table to see them again.
+- `Ctrl+C` copies the selected rows, or the whole list when nothing is
+  selected. Double-click a row to copy just that password.
+- The counter in the result header shows the weakest password of the batch.
+
+### Live entropy estimate explained
 
 The result header shows how many characters the phrase has and how strong it
-is: `N chars · ≈M bits`. The bar under those numbers shows the margin on a
-40–160 bit scale.
+is. The bar under those numbers shows the margin on a 40–160 bit scale.
 
 The main counter is derived from the size of the wordlist in use. Bits
 coming from the password policy are counted separately and shown as a
@@ -147,8 +164,8 @@ least one special symbol".
   system CSPRNG; `random` is never used for word selection.
 - Wordlists are embedded into the package (gzip + base64 blobs), so a run
   does not depend on files that could change between installs.
-- The only outputs are the on-screen field and the clipboard — nothing is
-  written to disk.
+- The only outputs are the on-screen phrase (or the batch list) and the
+  clipboard — nothing is written to disk.
 
 Please report vulnerabilities through **Security → Report a vulnerability**,
 not in a public issue. See
