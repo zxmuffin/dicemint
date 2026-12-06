@@ -22,6 +22,8 @@ telemetry and never writes a generated passphrase to disk.
 - **Password requirements mode** for sites that demand a capital letter, a
   digit or a special symbol. Formal compliance only: real strength still
   comes from the word count.
+- **Batch generation** — tick **Lines** to turn a single phrase into a table
+  of passwords; copy a single line of choice or the whole list at once.
 - **Live entropy estimate** with a strength bar from 40 to 160 bits. The
   counter reflects the data chunk the phrase was actually generated from, and
   bits added by the password policy are counted separately.
