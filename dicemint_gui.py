@@ -1,3 +1,10 @@
+"""Tkinter front end for Dicemint.
+
+Builds the single-window interface around :mod:`dicemint_core`: the phrase
+builder, the optional password-policy checkboxes, the length limit, the
+strength counter with its tier bar, and the copy button. Importing this
+module does not open anything; the window starts in :func:`main`.
+"""
 import os
 import sys
 try:
