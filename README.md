@@ -1,8 +1,8 @@
 <!-- doc-class: living -->
 # Dicemint
 
-[![PyPI](https://img.shields.io/pypi/v/dicemint.svg)](https://pypi.org/project/dicemint/)
-[![Python versions](https://img.shields.io/pypi/pyversions/dicemint.svg)](https://pypi.org/project/dicemint/)
+[![PyPI](https://img.shields.io/pypi/v/dicemint.svg?cacheSeconds=60)](https://pypi.org/project/dicemint/)
+[![Python versions](https://img.shields.io/pypi/pyversions/dicemint.svg?cacheSeconds=60)](https://pypi.org/project/dicemint/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/zxmuffin/dicemint/blob/master/LICENSE)
 
 Dicemint is a small desktop app for Windows and Linux that builds memorable
