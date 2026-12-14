@@ -16,16 +16,3 @@ Dicemint generates passphrases locally and has no network features:
 
 Out of scope: the security of the operating system, of the clipboard manager,
 and of the destination site where the passphrase is used.
-
-## Reporting a vulnerability
-
-Use GitHub private vulnerability reporting ("Report a vulnerability" on the
-Security tab of the repository). Do not open a public issue for a
-vulnerability.
-
-Please include the package version (`pip show dicemint`), the platform and a
-minimal reproduction.
-
-## Supported versions
-
-The latest release is supported. Fixes are released as a patch version.
