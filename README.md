@@ -79,7 +79,7 @@ Use **Password requirements** only to satisfy strict sign-up forms that ask for 
 - No network requests, no auto-updates, and no telemetry.
 - Words are chosen via Python's `secrets` module (backed by the OS cryptographic RNG).
 - Wordlists are bundled directly inside the package (compressed and encoded), so generation doesn't depend on mutable external files.
-- Nothing is written to disk, output stays on screen (or in your batch list) and goes to the clipboard only when you copy it.
+- Nothing is written to disk, output stays on screen (or in your batch list) and goes to the clipboard only when you copy it. After copying, the passphrase is hidden; click the field to show it again.
 
 ## Known limitations
 

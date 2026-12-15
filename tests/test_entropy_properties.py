@@ -206,5 +206,29 @@ class PolicyBonusTest(unittest.TestCase):
         self.assertAlmostEqual(bonus, math.log2(2), places=9)
 
 
+class UserFacingTextTest(unittest.TestCase):
+    """Counter wording and the limit-fit error type stay stable."""
+
+    def test_counter_full_form(self):
+        self.assertEqual(
+            core.format_counter(12, 155.0, 0.0),
+            "12 chars · ~155 bits")
+        self.assertEqual(
+            core.format_counter(12, 155.0, 4.6),
+            "12 chars · ~155 bits · +5 bits")
+
+    def test_counter_compact_form(self):
+        self.assertEqual(
+            core.format_counter(12, 155.0, 4.6, level=1),
+            "12 ch · ~155 b · +5 b")
+
+    def test_limit_fit_error_is_a_wordlist_error(self):
+        self.assertTrue(
+            issubclass(core.LimitFitError, core.WordlistError))
+        with self.assertRaises(core.LimitFitError):
+            core.sample_fitting_phrase(
+                {2: ["ab"]}, 2, 2, random.Random(SEED))
+
+
 if __name__ == "__main__":
     unittest.main()

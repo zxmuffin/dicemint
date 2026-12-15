@@ -1,6 +1,6 @@
 """Pure, GUI-independent Diceware logic (no tkinter imports)."""
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 import itertools
 import math
@@ -20,16 +20,16 @@ MIN_PASSWORD_LENGTH = 40
 MAX_PASSWORD_LENGTH = 100
 DEFAULT_PASSWORD_LENGTH = 40
 # Strength tiers: threshold in bits -> tier key (colour and label live in the GUI).
-TIER_ELITE = "elite"
-TIER_EXCELLENT = "excellent"
-TIER_GOOD = "good"
-TIER_QUESTIONABLE = "questionable"
-TIER_UNACCEPTABLE = "unacceptable"
+TIER_BEST = "best"
+TIER_STRONG = "strong"
+TIER_FAIR = "fair"
+TIER_WEAK = "weak"
+TIER_FAIL = "fail"
 TIER_THRESHOLDS = (
-    (120.0, TIER_ELITE),
-    (100.0, TIER_EXCELLENT),
-    (72.0, TIER_GOOD),
-    (62.0, TIER_QUESTIONABLE),
+    (120.0, TIER_BEST),
+    (100.0, TIER_STRONG),
+    (72.0, TIER_FAIR),
+    (62.0, TIER_WEAK),
 )
 
 # Wordlist identifiers and the key length (dice count) of each one.
@@ -50,6 +50,10 @@ LEET_MAP = {
 
 class WordlistError(Exception):
     """Wordlist is missing, unreadable, or does not cover the keyspace."""
+
+
+class LimitFitError(WordlistError):
+    """No phrase could be fitted under the active length limit and rules."""
 
 
 def parse_wordlist(text):
@@ -184,7 +188,7 @@ def sample_fitting_phrase(pools, num_words, letters_budget, rng=None):
     rng = rng or secrets.SystemRandom()
     table = build_fitting_table(pools, num_words, letters_budget)
     if table[num_words][letters_budget] <= 0:
-        raise WordlistError("No phrase fits the length limit.")
+        raise LimitFitError("No phrase fits the length limit.")
     lengths = sorted(pools)
     words = []
     budget = letters_budget
@@ -207,7 +211,7 @@ def sample_fitting_phrase(pools, num_words, letters_budget, rng=None):
                 break
             target -= weight
         if picked is None:
-            raise WordlistError("Length limit sampling failed.")
+            raise LimitFitError("Length limit sampling failed.")
         words.append(rng.choice(pools[picked]))
         budget -= picked
     return words
@@ -233,16 +237,16 @@ def strength_tier(bits):
     for threshold, tier in TIER_THRESHOLDS:
         if bits >= threshold:
             return tier
-    return TIER_UNACCEPTABLE
+    return TIER_FAIL
 
 
 # ====== Counter line ======
 # Shape only: the GUI measures it against the frame title and picks the
 # highest level that fits. Tk-free so it can be tested without a display.
-COUNTER_FULL = "%d chars · ≈%.0f bits"
-COUNTER_POLICY_FULL = " · ≈%.0f bits from policy"
-COUNTER_COMPACT = "%d ch · ≈%.0f b"
-COUNTER_POLICY_COMPACT = " · ≈%.0f b policy"
+COUNTER_FULL = "%d chars · ~%.0f bits"
+COUNTER_POLICY_FULL = " · +%.0f bits"
+COUNTER_COMPACT = "%d ch · ~%.0f b"
+COUNTER_POLICY_COMPACT = " · +%.0f b"
 COUNTER_EMPTY = "%d chars · 0 bits"
 COUNTER_LEVELS = 3
 
@@ -312,8 +316,8 @@ def build_limited_phrase(wordmap, config, separator="", use_upper=False,
             return result
         phrase = separator.join(
             sample_fitting_phrase(pools, num_words, budget, rng))
-    raise WordlistError(
-        "Could not apply the digit requirement within the length limit.")
+    raise LimitFitError(
+        "Could not fit the phrase under the length limit with the selected rules.")
 
 
 def _letter_positions(text):

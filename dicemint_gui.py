@@ -12,7 +12,7 @@ try:
     from tkinter import ttk, messagebox, font as tkfont
 except ImportError as exc:  # pragma: no cover - platform dependent
     raise ImportError(
-        "Dicemint needs Tkinter, which is missing from this Python build.\n"
+        "Dicemint needs Tkinter, which isn't installed in this Python.\n"
         "Debian/Ubuntu: sudo apt install python3-tk\n"
         "Fedora: sudo dnf install python3-tkinter\n"
         "Windows/macOS: use the python.org installer, it bundles Tk."
@@ -21,6 +21,7 @@ except ImportError as exc:  # pragma: no cover - platform dependent
 import dicemint_core
 from dicemint_core import (
     DEFAULT_SPECIALS,
+    LimitFitError,
     WordlistError,
     generate_compliant_phrase,
     parse_wordlist,
@@ -62,11 +63,11 @@ DEFAULT_DICTIONARY = dicemint_core.WORDLIST_LONG
 # Tier colours; thresholds come from the core so the bar cannot drift from the tier.
 # Saturated shades: the fill must read as a signal, not as dirt.
 TIER_COLOURS = {
-    dicemint_core.TIER_ELITE: "#9c27b0",
-    dicemint_core.TIER_EXCELLENT: "#1e88e5",
-    dicemint_core.TIER_GOOD: "#43a047",
-    dicemint_core.TIER_QUESTIONABLE: "#f9a825",
-    dicemint_core.TIER_UNACCEPTABLE: "#e53935",
+    dicemint_core.TIER_BEST: "#9c27b0",
+    dicemint_core.TIER_STRONG: "#1e88e5",
+    dicemint_core.TIER_FAIR: "#43a047",
+    dicemint_core.TIER_WEAK: "#f9a825",
+    dicemint_core.TIER_FAIL: "#e53935",
 }
 
 # Strength scale: 40-160 bits, pale zones plus a saturated fill.
@@ -88,9 +89,9 @@ BAR_MARKER_RING = "#ffffff"
 # Zones in ascending order: (upper bound, tier key).
 _BAR_BOUNDS = tuple(threshold for threshold, _tier
                     in reversed(dicemint_core.TIER_THRESHOLDS))
-_BAR_TIERS = (dicemint_core.TIER_UNACCEPTABLE,) + tuple(
+_BAR_TIERS = (dicemint_core.TIER_FAIL,) + tuple(
     tier for _threshold, tier in reversed(dicemint_core.TIER_THRESHOLDS)
-) + (dicemint_core.TIER_ELITE,)
+) + (dicemint_core.TIER_BEST,)
 BAR_ZONES = tuple(zip(_BAR_BOUNDS + (BAR_MAX_BITS,), _BAR_TIERS))
 
 
@@ -161,8 +162,24 @@ try:
 except tk.TclError:
     pass
 
+# ====== User-facing messages ======
+WORDLIST_USER_ERROR = (
+    "Dicemint couldn't load its built-in wordlists. "
+    "The installation looks incomplete or damaged.\n\n"
+    "Reinstall Dicemint and try again."
+)
+FIT_USER_ERROR = (
+    "Couldn't fit a passphrase with these settings. "
+    "Raise the length limit or turn off a requirement."
+)
+SPECIALS_EMPTY_NOTICE = (
+    "Special symbol is on, but the symbol field is empty. "
+    "Enter at least one symbol or turn the requirement off."
+)
+
 if WORDLIST_ERROR:
-    messagebox.showerror("Dictionary error", WORDLIST_ERROR)
+    print(WORDLIST_ERROR, file=sys.stderr)
+    messagebox.showerror("Wordlists unavailable", WORDLIST_USER_ERROR)
     root.destroy()
     sys.exit(1)
 
@@ -198,7 +215,7 @@ batch_table = ttk.Treeview(
     yscrollcommand=batch_scroll.set,
     xscrollcommand=batch_xscroll.set)
 batch_table.heading("index", text="#")
-batch_table.heading("password", text="Password")
+batch_table.heading("password", text="Passphrase")
 batch_table.column("index", width=BATCH_INDEX_WIDTH, anchor="center",
                    stretch=False)
 batch_table.column("password", width=BATCH_PASSWORD_PX, anchor="w",
@@ -221,7 +238,7 @@ dict_spin = ttk.Combobox(
     values=tuple(label for label, _key in DICTIONARY_LABELS))
 dict_spin.grid(row=0, column=1, sticky="ew", padx=(6, 0))
 
-length_label = ttk.Label(block1, text="Length", anchor="w")
+length_label = ttk.Label(block1, text="Words", anchor="w")
 length_label.grid(row=1, column=0, sticky="w", pady=(6, 0))
 num_var = tk.StringVar(value=str(dicemint_core.DEFAULT_WORD_COUNT))
 words_row = ttk.Frame(block1)
@@ -440,6 +457,38 @@ def render_header(chars=0, bits=0.0, bonus=0.0):
     draw_tier_bar(bits, bonus)
 
 
+def limit_notice_text(shortest, has_special):
+    """Explain a limit that cannot fit the current settings."""
+    if not shortest:
+        return ("These settings can't fit within the limit. "
+                "Choose a shorter wordlist or turn off a requirement.")
+    suffix = " (special symbol included)" if has_special else ""
+    return ("The limit is too low for this setup. "
+            "Use at least %d characters%s." % (shortest, suffix))
+
+
+def report_generation_error(exc):
+    """Send the technical detail to stderr and show an actionable dialog."""
+    print(exc, file=sys.stderr)
+    if isinstance(exc, LimitFitError):
+        messagebox.showerror("Generation error", FIT_USER_ERROR)
+    else:
+        messagebox.showerror("Wordlists unavailable", WORDLIST_USER_ERROR)
+
+
+def specials_field_empty():
+    """True when the symbol requirement is on but the field holds no symbols."""
+    return bool(special_var.get()) and not specials_symbols_var.get()
+
+
+def show_specials_empty_notice():
+    """Point out the empty symbol field; generation stays blocked."""
+    if BATCH_STATE["on"]:
+        BATCH_STATE["rows"] = []
+        _render_batch_pane([])
+    show_notice(SPECIALS_EMPTY_NOTICE)
+
+
 def render_limited():
     """Optimise the word count for the chosen dictionary, then generate."""
     sep = sep_var.get()
@@ -452,9 +501,7 @@ def render_limited():
         render_header(0)
         shortest = dicemint_core.min_feasible_length(
             selected, sep, specials_cost())
-        suffix = " including the special symbol" if specials_cost() else ""
-        show_notice("Limit of %d characters is unreachable%s: minimum %d."
-                    % (limit, suffix, shortest or limit))
+        show_notice(limit_notice_text(shortest, specials_cost()))
         return
     set_var(num_var, config["num_words"])
     try:
@@ -465,7 +512,7 @@ def render_limited():
             use_specials=special_var.get(),
             specials_symbols=specials_symbols_var.get())
     except WordlistError as exc:
-        messagebox.showerror("Generation error", str(exc))
+        report_generation_error(exc)
         return
     show_result(phrase, config["bits"])
 
@@ -473,6 +520,9 @@ def render_limited():
 def render_current(*_):
     """Rebuild the phrase, the notice or the batch for the current mode."""
     if SUPPRESS["on"]:
+        return
+    if specials_field_empty():
+        show_specials_empty_notice()
         return
     if batch_lines_var.get():
         schedule_batch()
@@ -580,7 +630,7 @@ def render_manual():
             dice_count=dicemint_core.WORDLIST_DICE[dictionary],
         )
     except WordlistError as exc:
-        messagebox.showerror("Generation error", str(exc))
+        report_generation_error(exc)
         return
     show_result(phrase, dicemint_core.entropy_bits(
         num, len(WORDMAPS[dictionary])))
@@ -589,7 +639,7 @@ gen_btn = ttk.Button(main, text="Roll the dice", command=generate_action)
 gen_btn.pack(fill="x", pady=(0,8))
 
 # ====== Block 3: Result ======
-# The frame title carries the counter: `N chars · ≈M bits · ≈K bits from policy`.
+# The frame title carries the counter: `N chars · ~M bits · +K bits`.
 block3 = ttk.LabelFrame(main, text="", padding=4)
 block3.pack(fill="x", pady=(0, 8))
 # Re-fit the counter whenever the frame width changes.
@@ -619,6 +669,7 @@ def _render_result_text(text):
     result_text.delete("1.0", "end")
     result_text.insert("1.0", text)
     result_text.configure(state="disabled")
+    sync_copy_button()
 
 
 def mask_result():
@@ -701,14 +752,20 @@ def clear_result():
 
 # ====== Batch mode ======
 BATCH_DELAY_MS = 200                    # waits for the last change
-BATCH_NOTE = "The counter shows the weakest line of the batch."
-# Filled once the layout is measured: (width, height, x, y) per mode.
+BATCH_NOTE = "The strength bar shows the weakest passphrase in this batch"
+# Filled once the layout is measured: (width, height) per mode.
+# The position belongs to the user: it is read from the window on resize.
 GEOMETRY = {"normal": None, "batch": None}
 
 
 def _apply_geometry(values):
-    """Set the window size and position from a (width, height, x, y) tuple."""
-    root.geometry("%dx%d+%d+%d" % values)
+    """Resize the window in place; the user's position survives a toggle."""
+    width, height = values
+    root.update_idletasks()
+    x = root.winfo_x()
+    y = root.winfo_y()
+    x = max(0, min(x, root.winfo_screenwidth() - width))
+    root.geometry("%dx%d+%d+%d" % (width, height, x, y))
 
 
 def _password_column_width(rows):
@@ -735,6 +792,7 @@ def _render_batch_pane(rows):
         batch_xscroll.grid_remove()
     batch_table.yview_moveto(0.0)
     batch_table.xview_moveto(0.0)
+    sync_copy_button()
 
 
 def _batch_bonus(phrase):
@@ -799,10 +857,13 @@ def generate_batch():
     if BATCH_TIMER["id"] is not None:
         root.after_cancel(BATCH_TIMER["id"])
         BATCH_TIMER["id"] = None
+    if specials_field_empty():
+        show_specials_empty_notice()
+        return
     try:
         entries = _batch_entries(batch_line_count())
     except WordlistError as exc:
-        messagebox.showerror("Generation error", str(exc))
+        report_generation_error(exc)
         return
     if entries is None:
         BATCH_STATE["rows"] = []
@@ -811,8 +872,7 @@ def generate_batch():
         shortest = dicemint_core.min_feasible_length(
             {dictionary: WORDMAPS[dictionary]}, sep_var.get(),
             specials_cost())
-        show_notice("Limit of %d characters is unreachable: minimum %d."
-                    % (current_limit(), shortest or current_limit()))
+        show_notice(limit_notice_text(shortest, specials_cost()))
         return
     BATCH_STATE["rows"] = [phrase for phrase, _bits in entries]
     BATCH_STATE["masked"] = False
@@ -855,43 +915,156 @@ def exit_batch_mode():
     clear_result()
     render_current()
 
-def copy_selection():
-    """Copy the selected rows, or the whole list when none are picked."""
+def _copy_rows(positions):
+    """Copy the given row numbers to the clipboard and hide the list."""
+    rows = BATCH_STATE["rows"]
+    picked = [position for position in positions
+              if 1 <= position <= len(rows)]
+    if not picked:
+        return
+    root.clipboard_clear()
+    root.clipboard_append(
+        "\n".join(rows[position - 1] for position in picked))
+    root.update()
+    flash_copied()
+    mask_batch()
+
+
+def _selected_positions():
+    """Row numbers selected in the table, in display order."""
     picked = []
     for item in batch_table.selection():
         values = batch_table.item(item, "values")
         if values:
             picked.append(int(values[0]))
-    if not picked:
+    return sorted(picked)
+
+
+def copy_selection():
+    """Copy the selected rows, or the whole list when none are picked."""
+    picked = _selected_positions()
+    if picked:
+        _copy_rows(picked)
+    else:
         copy_action()
-        return
-    picked.sort()
-    root.clipboard_clear()
-    root.clipboard_append(
-        "\n".join(BATCH_STATE["rows"][position - 1]
-                  for position in picked))
-    root.update()
-    flash_copied()
 
 
 def copy_row_at_event(event):
-    """Copy the password of the row under the pointer."""
+    """Copy the password of the row under the pointer, then hide."""
     item = batch_table.identify_row(event.y)
     if not item:
         return None
     values = batch_table.item(item, "values")
     if not values:
         return None
-    root.clipboard_clear()
-    root.clipboard_append(BATCH_STATE["rows"][int(values[0]) - 1])
-    root.update()
-    flash_copied()
+    _copy_rows([int(values[0])])
     return "break"
 
 
 batch_table.bind("<Double-1>", copy_row_at_event)
 
+TABLE_MENU = {"open": None}
+
+
+def _row_item(position):
+    """The table item that shows the given row number."""
+    for item in batch_table.get_children():
+        values = batch_table.item(item, "values")
+        if values and int(values[0]) == position:
+            return item
+    return None
+
+
+def on_table_menu(event):
+    """Right click: reveal the hidden rows and offer the copy entries."""
+    item = batch_table.identify_row(event.y)
+    position = None
+    if item:
+        values = batch_table.item(item, "values")
+        if values:
+            position = int(values[0])
+    if BATCH_STATE["masked"]:
+        reveal_batch()
+        item = _row_item(position) if position else None
+    if item and item not in batch_table.selection():
+        batch_table.selection_set(item)
+    picked = tuple(_selected_positions())
+    if TABLE_MENU["open"] is not None:
+        TABLE_MENU["open"].destroy()
+    menu = tk.Menu(batch_table, tearoff=0)
+    TABLE_MENU["open"] = menu
+    menu.add_command(
+        label="Copy Selected", command=lambda: _copy_rows(picked),
+        state="normal" if picked else "disabled")
+    menu.add_command(
+        label="Copy All",
+        command=lambda: _copy_rows(range(1, len(BATCH_STATE["rows"]) + 1)),
+        state="normal" if BATCH_STATE["rows"] else "disabled")
+    try:
+        menu.tk_popup(event.x_root, event.y_root)
+    finally:
+        menu.grab_release()
+    return "break"
+
+
+batch_table.bind("<Button-3>", on_table_menu)
+
+
+def _inside_pane(widget):
+    """True when the widget belongs to the batch pane."""
+    while widget is not None:
+        if widget is batch_pane:
+            return True
+        widget = getattr(widget, "master", None)
+    return False
+
+
+def drop_table_selection(*_event):
+    """Drop the row selection once pointer or focus leaves the pane."""
+    picked = batch_table.selection()
+    if picked:
+        batch_table.selection_remove(*picked)
+
+
+def on_window_click(event):
+    """A click outside the pane drops the row selection."""
+    if not _inside_pane(event.widget):
+        drop_table_selection()
+
+
+def on_window_focus(event):
+    """Focus moving into another control drops the row selection."""
+    if not _inside_pane(event.widget):
+        drop_table_selection()
+
+
+root.bind("<Button-1>", on_window_click, add="+")
+root.bind("<FocusIn>", on_window_focus, add="+")
+
 # ====== Copy button ======
+def _view_hidden():
+    """True when the secret on screen is under asterisks."""
+    if BATCH_STATE["on"]:
+        return BATCH_STATE["masked"]
+    return RESULT_MASKED["on"]
+
+
+def reveal_action():
+    """Show the hidden secret: the table in batch mode, the phrase otherwise."""
+    if RESULT_STATE["kind"] == "batch":
+        reveal_batch()
+    else:
+        reveal_result()
+
+
+def on_copy_button():
+    """The cyclic button: copy and hide when shown, reveal when hidden."""
+    if _view_hidden():
+        reveal_action()
+    else:
+        copy_action()
+
+
 def copy_action():
     """Copy the phrase or the whole list and confirm on the button."""
     if RESULT_STATE["kind"] == "batch":
@@ -913,16 +1086,23 @@ def copy_action():
     else:
         mask_result()
 
-copy_btn = ttk.Button(main, text="Copy & hide", command=copy_action)
+copy_btn = ttk.Button(main, text="Copy & Hide", command=on_copy_button)
 copy_btn.pack(fill="x", pady=(0,0))
 
 COPY_RESTORE = {"id": None}
 
 
+def sync_copy_button():
+    """Caption follows the view unless the 'Copied' flash owns it."""
+    if COPY_RESTORE["id"] is not None:
+        return
+    copy_btn.configure(text="Reveal" if _view_hidden() else "Copy & Hide")
+
+
 def restore_copy_label():
-    """Return the button to its default caption and state."""
+    """Return the button to its state caption and state."""
     COPY_RESTORE["id"] = None
-    copy_btn.configure(text="Copy & hide")
+    sync_copy_button()
     copy_btn.state(["!disabled"]
                    if RESULT_STATE["kind"] in ("result", "batch")
                    else ["disabled"])
@@ -1041,10 +1221,9 @@ WINDOW_HEIGHT = root.winfo_reqheight()
 pos_x = (root.winfo_screenwidth() - WINDOW_WIDTH) // 2
 pos_y = (root.winfo_screenheight() - WINDOW_HEIGHT) // 2
 BATCH_WIDTH = WINDOW_WIDTH + PANE_WIDTH
-BATCH_X = max(0, min(pos_x, root.winfo_screenwidth() - BATCH_WIDTH))
-GEOMETRY["normal"] = (WINDOW_WIDTH, WINDOW_HEIGHT, pos_x, pos_y)
-GEOMETRY["batch"] = (BATCH_WIDTH, WINDOW_HEIGHT, BATCH_X, pos_y)
-root.geometry("%dx%d+%d+%d" % GEOMETRY["normal"])
+GEOMETRY["normal"] = (WINDOW_WIDTH, WINDOW_HEIGHT)
+GEOMETRY["batch"] = (BATCH_WIDTH, WINDOW_HEIGHT)
+root.geometry("%dx%d+%d+%d" % (WINDOW_WIDTH, WINDOW_HEIGHT, pos_x, pos_y))
 
 def main():
     """Show the window and run the Tk event loop (console-script target)."""
